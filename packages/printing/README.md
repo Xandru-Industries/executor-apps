@@ -11,7 +11,7 @@ The service answers every expected refusal with 200 and its reason. Any other st
 - **401, or 403 `caller_not_allowed`:** the service token is wrong or not admitted, so the tool fails with `ProviderError` and Executor offers to reconnect the account.
 - **530:** Cloudflare has no connection to the service. `status` answers `{ "state": "print service offline" }`.
 - **429 `rate_limited`:** `print` answers it as a refusal; other tools fail with it.
-- **502, 504, 524 or no answer to a print or cancel:** the service may have acted, so the tool fails with `PrintOutcomeUnknown`, which tells the agent how to check before trying again. This is the one case where `print` throws.
+- **502, 504, 524 or no answer to a print or cancel:** the service may have acted, so the tool fails with `PrintOutcomeUnknown`. This is the one case where `print` throws. When the printer stopped answering mid-send, the service's 504 names the job: the error says printing again may print it twice, and how to check or close that job. With no answer at all, the error says to look for the `requestedBy` in the job list first; if no job has it, nothing was sent and printing again is safe.
 - **Anything else:** the tool fails with the service's own code and message, or the HTTP status when the body isn't the service's.
 
 The app pins `apps` 0.0.1-beta.158, whose `ResponseStatusError` keeps the message a service states, in case one reaches the agent.
@@ -26,7 +26,7 @@ One app account, linked once for everyone, with the method **Service token**: th
 - `health`: the service's deployed version.
 - `print`: prints a PDF passed as base64, up to 20 MiB, A4 one-sided, with `copies` (1 to 10) and `colour` (`auto`, `colour` or `monochrome`). `requestedBy` is required, since every agent shares one account. With `check: true` it runs every check, the printer's Validate-Job included, and prints nothing. The app sends the base64 unchanged as the request body and never decodes it, because each copy of a 27 MiB string counts against the Worker's memory.
 - `jobs.list`, `jobs.get`: the service's own job records, newest first, each refreshed from the printer while unfinished. The printer keeps only its last dozen or so finished jobs, so the service follows each job until it ends and keeps its record for 90 days.
-- `jobs.cancel`: cancels a job that is queued, being sent or at the printer.
+- `jobs.cancel`: cancels a job that is queued, being sent or at the printer, and closes one whose send broke off.
 
 ## Why `print` has no approval
 

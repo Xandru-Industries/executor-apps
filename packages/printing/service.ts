@@ -48,7 +48,8 @@ export type JobList = typeof JobList.Type;
 const CancelAnswer = Schema.StructWithRest(Schema.Struct({ cancelled: Schema.Boolean }), [Schema.Record(Schema.String, Schema.Json)]);
 export type CancelAnswer = typeof CancelAnswer.Type;
 
-const ErrorBody = Schema.Struct({ error: Schema.Struct({ code: Schema.String, message: Schema.String }) });
+/** The service's error body; a print whose outcome is unknown also names its job. */
+const ErrorBody = Schema.Struct({ error: Schema.Struct({ code: Schema.String, message: Schema.String, jobId: Schema.optionalKey(Schema.Number) }) });
 
 /**
  * The call failed: a non-2xx answer, no answer, or a body that isn't API v1. `code` and the
@@ -57,6 +58,7 @@ const ErrorBody = Schema.Struct({ error: Schema.Struct({ code: Schema.String, me
 export class PrintingFailed extends Schema.TaggedError<PrintingFailed>()("PrintingFailed", {
   status: Schema.optional(Schema.Number),
   code: Schema.optional(Schema.String),
+  jobId: Schema.optional(Schema.Number),
   message: Schema.String,
 }) {}
 
@@ -112,7 +114,8 @@ export class PrintService extends Context.Service<
       return HttpClientResponse.schemaBodyJson(ErrorBody)(response).pipe(
         Effect.match({
           onFailure: () => new PrintingFailed({ status, message: `print service ${operation}: HTTP ${status}` }),
-          onSuccess: ({ error }) => new PrintingFailed({ status, code: error.code, message: `print service ${operation}: ${error.code}: ${error.message}` }),
+          onSuccess: ({ error }) =>
+            new PrintingFailed({ status, code: error.code, jobId: error.jobId, message: `print service ${operation}: ${error.code}: ${error.message}` }),
         }),
         Effect.flatMap(Effect.fail),
       );
@@ -161,11 +164,14 @@ export class PrintService extends Context.Service<
           }
 
           if (input.check !== true && (failed.status === undefined || outcomeUnknownStatuses.has(failed.status))) {
-            return Effect.fail(
-              new PrintOutcomeUnknown({
-                message: `${failed.message}. The print service may have taken the job; look for this requestedBy in printing.jobs.list before printing again`,
-              }),
-            );
+            // The service names the job when the printer stopped answering mid-send; otherwise the
+            // call never got an answer, and only the job list can tell whether the service took it.
+            const message =
+              failed.jobId === undefined
+                ? `${failed.message}. It is unknown whether the print service took the job, so printing again may print it twice. Look for this requestedBy in printing.jobs.list first; if no job has it after a minute, nothing was sent and printing again is safe`
+                : `${failed.message}. Check with printing.jobs.get { id: ${failed.jobId} }; printing.jobs.cancel { id: ${failed.jobId} } stops or closes it`;
+
+            return Effect.fail(new PrintOutcomeUnknown({ message }));
           }
 
           return Effect.fail(failed);

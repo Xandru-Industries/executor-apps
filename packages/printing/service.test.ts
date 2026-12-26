@@ -179,3 +179,19 @@ test("given 530 or 504, jobs.cancel answers service_offline or fails as an unkno
   assert.deepEqual(await offline.result, { cancelled: false, refusal: { code: "service_offline", message: "print service offline: Cloudflare can't reach the print service" } });
   await assert.rejects(unknown.result, (error) => String(error).includes("PrintOutcomeUnknown") && String(error).includes("printing.jobs.get"));
 });
+
+test("given the service's 504 naming a job, print fails saying how to check and close that job", async () => {
+  const said = "the printer stopped answering while job 3 was being sent (ETIMEDOUT). It may have printed part or all of it, so printing again may print it twice";
+  const { result } = printAnswered(() => Response.json({ error: { code: "outcome_unknown", message: said, jobId: 3, retryMayDuplicate: true } }, { status: 504 }));
+
+  await assert.rejects(
+    result,
+    (error) => String(error).includes("PrintOutcomeUnknown") && String(error).includes("may print it twice") && String(error).includes("printing.jobs.get { id: 3 }"),
+  );
+});
+
+test("given no answer at all, print fails saying a retry may duplicate unless the job list lacks the job", async () => {
+  const { result } = printAnswered(() => Promise.reject(new TypeError("fetch failed")));
+
+  await assert.rejects(result, (error) => String(error).includes("may print it twice") && String(error).includes("printing again is safe"));
+});

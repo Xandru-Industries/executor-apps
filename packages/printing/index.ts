@@ -95,7 +95,8 @@ const list = query(
     description: `
       This service's jobs, newest first: each with its id, file name, copies, colour, requestedBy,
       state (queued, processing, waiting for paper, completed, cancelled, aborted, failed or
-      unknown), the printer's reasons, sheets printed and the service's own times. Unfinished jobs
+      unknown; a send that broke off is unknown until the printer confirms it, or failed after 10
+      minutes), the printer's reasons, sheets printed and the service's own times. Unfinished jobs
       are read from the printer first.
     `,
     input: object({
@@ -115,7 +116,8 @@ const get = query(
 const cancel = mutation(
   {
     description: `
-      Cancels a job that is queued, being sent or at the printer. Answers \`{ cancelled: true, job }\`, or
+      Cancels a job that is queued, being sent or at the printer, and closes one whose send broke off
+      (state unknown). Answers \`{ cancelled: true, job }\`, or
       \`{ cancelled: false, refusal }\` with code job_not_found, job_finished, rate_limited or
       service_offline.
     `,
@@ -128,7 +130,7 @@ const cancel = mutation(
 const instructions = `
 Pass the PDF to printing.print as an argument of a direct tool call. Never paste its base64 into an execute program: a program's source is capped at 65,536 characters.
 
-A print takes 1 to 15 s, and up to about 50 s when the printer has to wake up or another job is printing. A refusal is a normal answer, not an error; the call throws only when the print service may have taken the job without confirming it.
+A print takes 1 to 15 s, and up to about 50 s when the printer has to wake up or another job is printing. A refusal is a normal answer, not an error; the call throws only when the print service may have taken the job without confirming it. That error says whether printing again may print the job twice, and how to check first.
 `;
 
 const tools = router(
